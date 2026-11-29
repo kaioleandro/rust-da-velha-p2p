@@ -18,3 +18,4 @@ libp2p = { version = "0.56", features = [
     "mdns",
     "macros"
 ] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

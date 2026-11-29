@@ -3,14 +3,9 @@ use std::{collections::HashMap, error::Error, sync::mpsc::Sender, time::Duration
 use eframe::egui;
 use futures::StreamExt;
 use libp2p::{
-    gossipsub,
-    mdns,
-    noise,
-    swarm::{dial_opts::DialOpts, NetworkBehaviour, SwarmEvent},
-    tcp,
-    yamux,
-    Multiaddr,
-    PeerId,
+    Multiaddr, PeerId, gossipsub, mdns, noise,
+    swarm::{NetworkBehaviour, SwarmEvent, dial_opts::DialOpts},
+    tcp, yamux,
 };
 use serde::{Deserialize, Serialize};
 use tokio::{select, sync::mpsc::UnboundedReceiver};
@@ -61,8 +56,8 @@ pub async fn executar(
                 .build()
                 .expect("Configuração válida");
 
-            let mut gossipsub = gossipsub::Behaviour::new(message_authenticity, config)
-                .expect("Gossipsub criado");
+            let mut gossipsub =
+                gossipsub::Behaviour::new(message_authenticity, config).expect("Gossipsub criado");
 
             gossipsub
                 .subscribe(&gossipsub::IdentTopic::new(TOPICO))

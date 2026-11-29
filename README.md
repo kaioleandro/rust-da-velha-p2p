@@ -9,6 +9,12 @@ Jogo da velha (tic-tac-toe) para dois jogadores em rede local, sem servidor cent
 - Alternância de símbolo (X/O) e de quem começa a cada nova partida.
 - Placar de vitórias e derrotas exibido na interface, contabilizado durante a sessão.
 - Detecção de vitória, empate e reinício de partida.
+- Escolha de modo ao entrar na fila: **manual** ou **com auxílio da IA** (XO Assistant API).
+- No modo IA, a sugestão é pedida automaticamente na sua vez, a casa sugerida fica destacada e a justificativa do modelo aparece abaixo do tabuleiro.
+- Toda sugestão da IA é conferida por um **minimax** local (o jogo da velha é resolvido), que aponta quando o modelo sugere casa ocupada ou jogada ruim.
+- **Analisador por jogada**: cada jogada sua é classificada como ótima, imprecisa ou erro, com explicação.
+- **Resumo pós-partida**: contagem de acertos e erros dos dois lados, momento decisivo e aproveitamento das sugestões da IA.
+- **Plano B**: se a API cair ou demorar demais, o cliente mostra a jogada do minimax local.
 
 ## Requisitos
 
@@ -23,6 +29,20 @@ cargo run
 
 Abra o programa em duas máquinas (ou dois processos) na mesma rede. Assim que um encontrar o outro, a partida começa automaticamente — um jogador recebe o símbolo X e o outro o símbolo O.
 
+### Configuração da IA
+
+| Variável | Padrão | Descrição |
+|---|---|---|
+| `XO_ASSISTANT_URL` | `http://192.168.49.2:30080/api/assistant/next-move` | Endpoint da XO Assistant API (ou do load balancer). |
+| `XO_ASSISTANT_METHOD` | `GET` | O controller atual usa `@GetMapping` com corpo; troque para `POST` quando a API mudar. |
+| `XO_ASSISTANT_TIMEOUT` | `60` | Tempo máximo de espera em segundos (o modelo roda em CPU). |
+
+Exemplo (PowerShell):
+
+```powershell
+$env:XO_ASSISTANT_URL="http://192.168.49.2:30080/api/assistant/next-move"; cargo run --release
+```
+
 ## Como jogar
 
 1. Ao abrir o app, ele fica "Procurando oponente na rede local...".
@@ -36,6 +56,8 @@ Abra o programa em duas máquinas (ou dois processos) na mesma rede. Assim que u
 - [src/main.rs](src/main.rs) — interface gráfica (egui) e orquestração do estado da aplicação.
 - [src/jogo.rs](src/jogo.rs) — regras do jogo da velha (tabuleiro, jogadas, verificação de vitória/empate).
 - [src/rede.rs](src/rede.rs) — camada de rede P2P (libp2p: descoberta via mDNS e troca de mensagens via gossipsub).
+- [src/analise.rs](src/analise.rs) — minimax, classificação das jogadas e resumo pós-partida.
+- [src/ia.rs](src/ia.rs) — cliente HTTP da XO Assistant API.
 
 ## Tecnologias
 
@@ -43,3 +65,4 @@ Abra o programa em duas máquinas (ou dois processos) na mesma rede. Assim que u
 - [libp2p](https://libp2p.io/) — rede P2P (mDNS + Gossipsub sobre TCP/Noise/Yamux).
 - [tokio](https://tokio.rs/) — runtime assíncrono.
 - [serde](https://serde.rs/) / serde_json — serialização das mensagens trocadas entre os peers.
+- [reqwest](https://docs.rs/reqwest) — cliente HTTP para a XO Assistant API.

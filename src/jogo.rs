@@ -30,7 +30,7 @@ pub enum Resultado {
     Empate,
 }
 
-const LINHAS: [[usize; 3]; 8] = [
+pub const LINHAS: [[usize; 3]; 8] = [
     [0, 1, 2],
     [3, 4, 5],
     [6, 7, 8],
@@ -66,7 +66,11 @@ impl Jogo {
         self.tabuleiro = [None; 9];
         self.resultado = None;
         self.partida = partida;
-        self.vez = if partida % 2 == 0 { Simbolo::X } else { Simbolo::O };
+        self.vez = if partida % 2 == 0 {
+            Simbolo::X
+        } else {
+            Simbolo::O
+        };
     }
 
     pub fn vazio(&self) -> bool {
