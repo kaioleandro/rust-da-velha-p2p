@@ -1,12 +1,3 @@
-//! Análise determinística das jogadas (minimax).
-//!
-//! O jogo da velha é um jogo resolvido: com jogo perfeito dos dois lados ele
-//! sempre empata. Por isso o minimax é usado como "fonte da verdade" para:
-//! - classificar cada jogada (ótima / imprecisa / erro);
-//! - verificar se a sugestão da IA (LLM) é realmente boa;
-//! - montar o resumo pós-partida;
-//! - servir de plano B quando a XO Assistant API estiver fora do ar.
-
 use crate::jogo::{LINHAS, Resultado, Simbolo};
 
 pub type Tabuleiro = [Option<Simbolo>; 9];
@@ -23,7 +14,6 @@ pub const NOMES_CASAS: [&str; 9] = [
     "canto inferior direito",
 ];
 
-/// Resultado esperado da partida, do ponto de vista de quem joga.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Desfecho {
     Derrota,
@@ -72,16 +62,13 @@ pub struct Analise {
     pub comentario: String,
 }
 
-/// Uma jogada registrada no histórico da partida.
 #[derive(Clone, Debug)]
 pub struct Registro {
     pub numero: usize,
     pub simbolo: Simbolo,
     pub posicao: usize,
     pub analise: Analise,
-    /// Casa que a IA sugeriu para esta jogada (só nas jogadas do próprio jogador).
     pub sugestao_ia: Option<usize>,
-    /// Qualidade da sugestão da IA segundo o minimax (`None` = casa inválida/ocupada).
     pub qualidade_ia: Option<Qualidade>,
 }
 
@@ -100,11 +87,8 @@ fn livres(t: &Tabuleiro) -> impl Iterator<Item = usize> + '_ {
     (0..9).filter(move |&i| t[i].is_none())
 }
 
-/// Valor da posição para `vez` (quem vai jogar agora).
-/// > 0: vitória garantida (quanto maior, mais rápida); 0: empate; < 0: derrota.
 fn negamax(t: &mut Tabuleiro, vez: Simbolo, profundidade: i8) -> i8 {
     if vencedor(t).is_some() {
-        // Quem acabou de jogar (o adversário de `vez`) completou uma linha.
         return profundidade - 10;
     }
     if t.iter().all(Option::is_some) {
@@ -123,14 +107,12 @@ fn negamax(t: &mut Tabuleiro, vez: Simbolo, profundidade: i8) -> i8 {
     melhor
 }
 
-/// Valor (para `vez`) de jogar na casa `pos`.
 pub fn valor_jogada(t: &Tabuleiro, pos: usize, vez: Simbolo) -> i8 {
     let mut copia = *t;
     copia[pos] = Some(vez);
     -negamax(&mut copia, vez.oposto(), 1)
 }
 
-/// Casas em que `s` vence imediatamente.
 pub fn ameacas(t: &Tabuleiro, s: Simbolo) -> Vec<usize> {
     livres(t)
         .filter(|&i| {
@@ -141,7 +123,6 @@ pub fn ameacas(t: &Tabuleiro, s: Simbolo) -> Vec<usize> {
         .collect()
 }
 
-/// Melhor jogada segundo o minimax (desempate: centro > cantos > meios).
 pub fn melhor_jogada(t: &Tabuleiro, vez: Simbolo) -> Option<usize> {
     let preferencia = |i: usize| match i {
         4 => 2,
@@ -151,7 +132,6 @@ pub fn melhor_jogada(t: &Tabuleiro, vez: Simbolo) -> Option<usize> {
     livres(t).max_by_key(|&i| (valor_jogada(t, i, vez), preferencia(i)))
 }
 
-/// Casa onde `s` criaria duas ameaças ao mesmo tempo (garfo), se existir.
 fn garfo(t: &Tabuleiro, s: Simbolo) -> Option<usize> {
     livres(t).find(|&i| {
         let mut copia = *t;
@@ -169,7 +149,6 @@ pub fn listar_casas(casas: &[usize]) -> String {
     }
 }
 
-/// Analisa a jogada de `vez` na casa `pos`, a partir do tabuleiro `antes`.
 pub fn analisar_jogada(antes: &Tabuleiro, pos: usize, vez: Simbolo) -> Analise {
     if pos >= 9 || antes[pos].is_some() {
         return Analise {
@@ -269,7 +248,6 @@ pub fn analisar_jogada(antes: &Tabuleiro, pos: usize, vez: Simbolo) -> Analise {
     }
 }
 
-/// Resumo pós-partida montado a partir do histórico analisado.
 pub fn resumo(historico: &[Registro], meu: Simbolo, resultado: Resultado) -> Vec<String> {
     let mut linhas = Vec::new();
 
@@ -382,11 +360,9 @@ mod testes {
 
     #[test]
     fn exemplo_do_erik_jogada_boa_motivo_errado() {
-        // O no centro, X no canto inferior direito, vez do X; IA sugeriu (2,0) = casa 6.
         let t = tab(&[(4, O), (8, X)]);
         let a = analisar_jogada(&t, 6, X);
         assert_eq!(a.qualidade, Qualidade::Otima);
-        // O motivo real é a ameaça na linha de baixo (casa 7), não "diagonal principal".
         assert!(a.comentario.contains("ameaça"), "{}", a.comentario);
         assert_eq!(ameacas(&tab(&[(4, O), (8, X), (6, X)]), X), vec![7]);
     }
@@ -394,7 +370,6 @@ mod testes {
     #[test]
     fn nao_bloquear_e_erro() {
         let t = tab(&[(0, O), (1, O), (4, X), (8, X)]);
-        // X tem vitória? 0-4-8 não (0 é O). X precisa bloquear 2.
         let a = analisar_jogada(&t, 6, X);
         assert_eq!(a.qualidade, Qualidade::Erro);
         assert!(a.comentario.contains("Não bloqueou"), "{}", a.comentario);
@@ -403,7 +378,6 @@ mod testes {
 
     #[test]
     fn canto_contra_cantos_opostos_permite_garfo() {
-        // X nos cantos opostos, O no centro: O precisa jogar num meio.
         let t = tab(&[(0, X), (8, X), (4, O)]);
         assert_eq!(analisar_jogada(&t, 2, O).qualidade, Qualidade::Erro);
         assert_eq!(analisar_jogada(&t, 1, O).qualidade, Qualidade::Otima);
@@ -411,9 +385,8 @@ mod testes {
 
     #[test]
     fn perder_vitoria_imediata_e_imprecisa() {
-        // X pode vencer em 2; jogar em outro lugar ainda empata ou vence mais tarde.
         let t = tab(&[(0, X), (1, X), (3, O), (4, O)]);
-        let a = analisar_jogada(&t, 5, X); // bloqueia O mas não vence
+        let a = analisar_jogada(&t, 5, X);
         assert_ne!(a.qualidade, Qualidade::Otima);
         assert!(
             a.comentario.contains("vitória imediata"),

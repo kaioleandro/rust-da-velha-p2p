@@ -1,13 +1,3 @@
-"""API simulada da XO Assistant API, para testar o cliente sem o cluster.
-
-Aceita GET ou POST em qualquer caminho, com o mesmo corpo da API real, e sempre
-sugere a primeira casa livre (de propósito: assim dá para ver a verificação do
-minimax apontando sugestões ruins). Espera 1,5 s para imitar a latência do modelo.
-
-Uso:
-    python ferramentas/mock_api.py [porta]        # padrão: 18080
-    XO_ASSISTANT_URL=http://127.0.0.1:18080/api/assistant/next-move cargo run --release
-"""
 import json
 import sys
 import time

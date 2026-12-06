@@ -23,7 +23,6 @@ enum Modo {
 }
 
 enum Estado {
-    /// Tela inicial: o jogador escolhe o modo e entra na fila.
     Menu,
     AguardandoOponente,
     Jogando {
@@ -39,7 +38,6 @@ enum Dica {
     Pronta {
         posicao: Option<usize>,
         motivo: String,
-        /// Verificação da sugestão pelo minimax (`None` = casa inválida/ocupada).
         verificacao: Option<Analise>,
         latencia: Duration,
     },
@@ -47,6 +45,14 @@ enum Dica {
         erro: String,
         plano_b: Option<usize>,
     },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EstadoRobo {
+    Ocioso,
+    Pensando,
+    Avaliado(Qualidade),
+    Indisponivel,
 }
 
 struct App {
@@ -81,6 +87,120 @@ fn cor(q: Qualidade) -> egui::Color32 {
     }
 }
 
+fn cor_robo(estado: EstadoRobo, visuals: &egui::Visuals) -> egui::Color32 {
+    match estado {
+        EstadoRobo::Ocioso => visuals.weak_text_color(),
+        EstadoRobo::Pensando => COR_SUGESTAO,
+        EstadoRobo::Avaliado(q) => cor(q),
+        EstadoRobo::Indisponivel => COR_ERRO,
+    }
+}
+
+fn desenhar_robo(ui: &mut egui::Ui, estado: EstadoRobo) {
+    let (rect, _resposta) = ui.allocate_exact_size(egui::vec2(84.0, 84.0), egui::Sense::hover());
+    let pintor = ui.painter();
+    let cor_estado = cor_robo(estado, ui.visuals());
+    let contorno = ui.visuals().widgets.noninteractive.fg_stroke.color;
+    let cabeca =
+        egui::Rect::from_center_size(rect.center() + egui::vec2(0.0, 4.0), egui::vec2(58.0, 46.0));
+
+    let base_antena = cabeca.center_top();
+    let ponta_antena = base_antena + egui::vec2(0.0, -14.0);
+    pintor.line_segment(
+        [base_antena, ponta_antena],
+        egui::Stroke::new(2.0_f32, contorno),
+    );
+    pintor.circle_filled(ponta_antena, 4.0, cor_estado);
+
+    pintor.rect_filled(cabeca, 12, ui.visuals().extreme_bg_color);
+    pintor.rect_stroke(
+        cabeca,
+        12,
+        egui::Stroke::new(1.5_f32, contorno),
+        egui::StrokeKind::Outside,
+    );
+    pintor.circle_filled(cabeca.left_center(), 4.0, contorno);
+    pintor.circle_filled(cabeca.right_center(), 4.0, contorno);
+
+    let visor = egui::Rect::from_center_size(
+        cabeca.center() + egui::vec2(0.0, -4.0),
+        egui::vec2(38.0, 16.0),
+    );
+    pintor.rect_filled(visor, 8, cor_estado.gamma_multiply(0.25));
+    let x_olhos = [visor.center().x - 9.0, visor.center().x + 9.0];
+    let olhos_em_x = matches!(
+        estado,
+        EstadoRobo::Indisponivel | EstadoRobo::Avaliado(Qualidade::Erro)
+    );
+    if olhos_em_x {
+        for x in x_olhos {
+            let olho = egui::pos2(x, visor.center().y);
+            pintor.line_segment(
+                [olho + egui::vec2(-4.0, -4.0), olho + egui::vec2(4.0, 4.0)],
+                egui::Stroke::new(2.0_f32, cor_estado),
+            );
+            pintor.line_segment(
+                [olho + egui::vec2(-4.0, 4.0), olho + egui::vec2(4.0, -4.0)],
+                egui::Stroke::new(2.0_f32, cor_estado),
+            );
+        }
+    } else {
+        let raio = if estado == EstadoRobo::Pensando {
+            let fase = ui.input(|i| i.time * 4.0).sin() as f32 * 0.5 + 0.5;
+            ui.ctx().request_repaint();
+            2.0 + 2.0 * fase
+        } else {
+            3.5
+        };
+        for x in x_olhos {
+            pintor.circle_filled(egui::pos2(x, visor.center().y), raio, cor_estado);
+        }
+    }
+
+    let boca_y = cabeca.center().y + 13.0;
+    let cx = cabeca.center().x;
+    match estado {
+        EstadoRobo::Avaliado(Qualidade::Otima) => {
+            pintor.line_segment(
+                [
+                    egui::pos2(cx - 9.0, boca_y - 2.0),
+                    egui::pos2(cx, boca_y + 3.0),
+                ],
+                egui::Stroke::new(2.0_f32, cor_estado),
+            );
+            pintor.line_segment(
+                [
+                    egui::pos2(cx, boca_y + 3.0),
+                    egui::pos2(cx + 9.0, boca_y - 2.0),
+                ],
+                egui::Stroke::new(2.0_f32, cor_estado),
+            );
+        }
+        EstadoRobo::Avaliado(Qualidade::Erro) | EstadoRobo::Indisponivel => {
+            pintor.line_segment(
+                [
+                    egui::pos2(cx - 9.0, boca_y + 3.0),
+                    egui::pos2(cx, boca_y - 2.0),
+                ],
+                egui::Stroke::new(2.0_f32, cor_estado),
+            );
+            pintor.line_segment(
+                [
+                    egui::pos2(cx, boca_y - 2.0),
+                    egui::pos2(cx + 9.0, boca_y + 3.0),
+                ],
+                egui::Stroke::new(2.0_f32, cor_estado),
+            );
+        }
+        _ => {
+            pintor.line_segment(
+                [egui::pos2(cx - 7.0, boca_y), egui::pos2(cx + 7.0, boca_y)],
+                egui::Stroke::new(2.0_f32, contorno),
+            );
+        }
+    }
+}
+
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let (tx_ia, rx_ia) = mpsc::channel();
@@ -105,7 +225,6 @@ impl App {
         }
     }
 
-    /// Sai do menu e começa a procurar oponente (inicia a camada P2P).
     fn entrar_na_fila(&mut self, ctx: &egui::Context) {
         let (tx_comandos, rx_comandos) = tokio::sync::mpsc::unbounded_channel();
         let (tx_eventos, rx_eventos) = mpsc::channel();
@@ -138,8 +257,6 @@ impl App {
         self.meu_simbolo() == Some(self.jogo.vez) && self.jogo.resultado.is_none()
     }
 
-    /// Identifica a posição atual (partida + número de jogadas) para descartar
-    /// respostas atrasadas da IA.
     fn chave_posicao(&self) -> u64 {
         let jogadas = self.jogo.tabuleiro.iter().filter(|c| c.is_some()).count() as u64;
         ((self.jogo.partida as u64) << 8) | jogadas
@@ -152,7 +269,6 @@ impl App {
         self.aviso = None;
     }
 
-    /// Aplica a jogada, registra no histórico e roda o analisador.
     fn aplicar_jogada(&mut self, posicao: usize, simbolo: Simbolo) -> bool {
         let antes = self.jogo.tabuleiro;
         let minha = Some(simbolo) == self.meu_simbolo();
@@ -250,7 +366,7 @@ impl App {
                 continue;
             };
             if resposta.chave != chave {
-                continue; // resposta de uma posição antiga
+                continue;
             }
             let Some(meu) = self.meu_simbolo() else {
                 continue;
@@ -269,7 +385,6 @@ impl App {
                         latencia: resposta.latencia,
                     }
                 }
-                // Tolerância a falhas: sem IA, o cliente ainda indica a jogada do minimax.
                 Err(erro) => Dica::Falhou {
                     erro,
                     plano_b: analise::melhor_jogada(&self.jogo.tabuleiro, meu),
@@ -313,6 +428,24 @@ impl App {
         }
     }
 
+    fn estado_robo(&self) -> EstadoRobo {
+        if self.modo != Modo::AuxilioIa {
+            return EstadoRobo::Ocioso;
+        }
+        match &self.dica {
+            Dica::Nenhuma => EstadoRobo::Ocioso,
+            Dica::Carregando { .. } => EstadoRobo::Pensando,
+            Dica::Pronta {
+                verificacao: Some(a),
+                ..
+            } => EstadoRobo::Avaliado(a.qualidade),
+            Dica::Pronta {
+                verificacao: None, ..
+            } => EstadoRobo::Indisponivel,
+            Dica::Falhou { .. } => EstadoRobo::Indisponivel,
+        }
+    }
+
     fn casa_sugerida(&self) -> Option<usize> {
         if !self.minha_vez() {
             return None;
@@ -330,7 +463,6 @@ impl App {
         let sugerida = self.casa_sugerida();
         let mut clicada = None;
 
-        // Centraliza o tabuleiro (3 casas de 90 px + 2 espaços de 6 px).
         let largura = 3.0 * 90.0 + 2.0 * 6.0;
         ui.horizontal(|ui| {
             ui.add_space(((ui.available_width() - largura) / 2.0).max(0.0));
@@ -372,69 +504,94 @@ impl App {
         }
     }
 
-    fn desenhar_dica(&mut self, ui: &mut egui::Ui) {
-        if self.modo != Modo::AuxilioIa || !self.minha_vez() {
+    fn desenhar_painel_assistente(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(16.0);
+        ui.vertical_centered(|ui| {
+            ui.label(egui::RichText::new("Assistente").strong().size(16.0));
+            ui.add_space(10.0);
+            desenhar_robo(ui, self.estado_robo());
+        });
+        ui.add_space(12.0);
+        ui.separator();
+        ui.add_space(8.0);
+
+        if self.modo != Modo::AuxilioIa {
+            ui.label(egui::RichText::new("Modo manual: a IA está desligada.").weak());
+            return;
+        }
+        if !self.minha_vez() {
+            ui.label(egui::RichText::new("Aguardando sua vez...").weak());
             return;
         }
 
         let mut tentar_de_novo = false;
-        egui::Frame::group(ui.style()).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            match &self.dica {
-                Dica::Nenhuma => {}
-                Dica::Carregando { .. } => {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.label("A IA está analisando o tabuleiro...");
-                    });
-                }
-                Dica::Pronta { posicao, motivo, verificacao, latencia } => {
-                    let casa = posicao
-                        .map(|p| NOMES_CASAS[p].to_string())
-                        .unwrap_or_else(|| "casa fora do tabuleiro".to_string());
-                    ui.label(
-                        egui::RichText::new(format!("Sugestão da IA: {casa}"))
-                            .strong()
-                            .color(COR_SUGESTAO),
-                    );
-                    ui.label(motivo);
-                    match verificacao {
-                        Some(a) => {
-                            ui.colored_label(
-                                cor(a.qualidade),
-                                format!("Verificação (minimax): {}. {}", a.qualidade.rotulo(), a.comentario),
-                            );
-                        }
-                        None => {
-                            let melhor = self
-                                .meu_simbolo()
-                                .and_then(|s| analise::melhor_jogada(&self.jogo.tabuleiro, s))
-                                .map(|p| NOMES_CASAS[p])
-                                .unwrap_or("-");
-                            ui.colored_label(
-                                COR_ERRO,
-                                format!("A IA sugeriu uma casa ocupada ou inválida. Jogada do minimax: {melhor}."),
-                            );
-                        }
-                    }
-                    ui.label(
-                        egui::RichText::new(format!("Resposta em {:.1} s", latencia.as_secs_f32()))
-                            .small()
-                            .weak(),
-                    );
-                }
-                Dica::Falhou { erro, plano_b } => {
-                    ui.colored_label(COR_ERRO, format!("IA indisponível: {erro}"));
-                    if let Some(p) = plano_b {
-                        ui.label(format!(
-                            "Plano B (minimax local): jogar no {}.",
-                            NOMES_CASAS[*p]
-                        ));
-                    }
-                    tentar_de_novo = ui.button("Tentar a IA de novo").clicked();
-                }
+        match &self.dica {
+            Dica::Nenhuma => {
+                ui.label(egui::RichText::new("Pronto para sugerir a próxima jogada.").weak());
             }
-        });
+            Dica::Carregando { .. } => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Analisando o tabuleiro...");
+                });
+            }
+            Dica::Pronta {
+                posicao,
+                motivo,
+                verificacao,
+                latencia,
+            } => {
+                let casa = posicao
+                    .map(|p| NOMES_CASAS[p].to_string())
+                    .unwrap_or_else(|| "casa fora do tabuleiro".to_string());
+                ui.label(
+                    egui::RichText::new(format!("Sugestão da IA: {casa}"))
+                        .strong()
+                        .color(COR_SUGESTAO),
+                );
+                ui.label(motivo);
+                match verificacao {
+                    Some(a) => {
+                        ui.colored_label(
+                            cor(a.qualidade),
+                            format!(
+                                "Verificação (minimax): {}. {}",
+                                a.qualidade.rotulo(),
+                                a.comentario
+                            ),
+                        );
+                    }
+                    None => {
+                        let melhor = self
+                            .meu_simbolo()
+                            .and_then(|s| analise::melhor_jogada(&self.jogo.tabuleiro, s))
+                            .map(|p| NOMES_CASAS[p])
+                            .unwrap_or("-");
+                        ui.colored_label(
+                            COR_ERRO,
+                            format!(
+                                "A IA sugeriu uma casa ocupada ou inválida. Jogada do minimax: {melhor}."
+                            ),
+                        );
+                    }
+                }
+                ui.label(
+                    egui::RichText::new(format!("Resposta em {:.1} s", latencia.as_secs_f32()))
+                        .small()
+                        .weak(),
+                );
+            }
+            Dica::Falhou { erro, plano_b } => {
+                ui.colored_label(COR_ERRO, format!("IA indisponível: {erro}"));
+                if let Some(p) = plano_b {
+                    ui.label(format!(
+                        "Plano B (minimax local): jogar no {}.",
+                        NOMES_CASAS[*p]
+                    ));
+                }
+                tentar_de_novo = ui.button("Tentar a IA de novo").clicked();
+            }
+        }
 
         if tentar_de_novo {
             self.pedir_dica();
@@ -535,9 +692,16 @@ impl eframe::App for App {
         self.processar_eventos();
         self.processar_respostas_ia();
 
-        // No modo IA, a dica é pedida automaticamente quando chega a sua vez.
         if self.modo == Modo::AuxilioIa && self.minha_vez() && matches!(self.dica, Dica::Nenhuma) {
             self.pedir_dica();
+        }
+
+        let em_partida = matches!(self.estado, Estado::Jogando { .. });
+        if em_partida {
+            egui::SidePanel::right("painel_assistente")
+                .resizable(false)
+                .exact_width(230.0)
+                .show(ctx, |ui| self.desenhar_painel_assistente(ui));
         }
 
         egui::CentralPanel::default().show(ctx, |ui| {
@@ -580,10 +744,8 @@ impl eframe::App for App {
                     self.desenhar_tabuleiro(ui);
                     ui.add_space(12.0);
 
-                    self.desenhar_dica(ui);
                     self.desenhar_analise(ui);
 
-                    let em_partida = matches!(self.estado, Estado::Jogando { .. });
                     if em_partida && self.jogo.resultado.is_some() {
                         self.desenhar_resumo(ui);
                         ui.add_space(8.0);
@@ -610,10 +772,12 @@ impl eframe::App for App {
 }
 
 fn main() -> eframe::Result<()> {
+    dotenvy::dotenv().ok();
+
     let opcoes = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([440.0, 760.0])
-            .with_min_inner_size([380.0, 560.0]),
+            .with_inner_size([700.0, 640.0])
+            .with_min_inner_size([560.0, 480.0]),
         ..Default::default()
     };
 

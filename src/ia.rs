@@ -1,11 +1,3 @@
-//! Cliente da XO Assistant API (Spring) que consulta o modelo no llamafile.
-//!
-//! Configuração por variáveis de ambiente:
-//! - `XO_ASSISTANT_URL`     (padrão: http://192.168.49.2:30080/api/assistant/next-move)
-//! - `XO_ASSISTANT_METHOD`  (padrão: GET, porque o controller atual usa @GetMapping;
-//!                           troque para POST quando a API mudar)
-//! - `XO_ASSISTANT_TIMEOUT` em segundos (padrão: 60; o modelo roda em CPU)
-
 use std::{
     sync::mpsc::Sender,
     time::{Duration, Instant},
@@ -21,14 +13,12 @@ use crate::jogo::Simbolo;
 const URL_PADRAO: &str = "http://192.168.49.2:30080/api/assistant/next-move";
 
 pub struct RespostaIa {
-    /// Identifica para qual posição do tabuleiro a sugestão foi pedida.
     pub chave: u64,
     pub resultado: Result<Sugestao, String>,
     pub latencia: Duration,
 }
 
 pub struct Sugestao {
-    /// Casa 0..8, ou `None` se a IA devolveu linha/coluna fora do tabuleiro.
     pub posicao: Option<usize>,
     pub motivo: String,
 }
@@ -91,7 +81,6 @@ impl ServicoIa {
         &self.url
     }
 
-    /// Dispara a consulta em segundo plano; a resposta chega pelo canal `tx`.
     pub fn pedir_sugestao(&self, chave: u64, tabuleiro: Tabuleiro, jogador: Simbolo) {
         let cliente = self.cliente.clone();
         let url = self.url.clone();
@@ -112,8 +101,6 @@ impl ServicoIa {
     }
 }
 
-/// Converte o tabuleiro para o formato esperado pela API:
-/// `[[null, null, null], [null, "O", null], [null, null, "X"]]`.
 pub fn corpo_requisicao(tabuleiro: &Tabuleiro, jogador: Simbolo) -> serde_json::Value {
     let board: Vec<Vec<Option<String>>> = (0..3)
         .map(|linha| {

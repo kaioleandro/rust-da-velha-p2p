@@ -258,6 +258,18 @@ cargo run --release
 XO_ASSISTANT_URL=http://<IP>:<porta>/api/assistant/next-move cargo run --release
 ```
 
+**Alternativa com `.env`**: em vez de exportar a variável toda vez (útil quando o IP
+muda a cada rede Wi-Fi diferente), copie `.env.example` para `.env` e edite a URL:
+
+```bash
+cp .env.example .env
+# edite XO_ASSISTANT_URL dentro do .env com o IP atual
+cargo run --release
+```
+
+O `.env` é lido automaticamente ao iniciar e é ignorado pelo git (cada jogador tem
+o seu, com o IP da rede em que está no momento).
+
 - Os dois jogadores precisam estar **na mesma rede**, com multicast liberado para o mDNS. O Wi-Fi da faculdade costuma bloquear; um roteador do celular resolve.
 - No Windows, quando o firewall perguntar, permita o acesso em redes privadas.
 - Para testar sozinho, rode duas instâncias em dois terminais da mesma máquina.
