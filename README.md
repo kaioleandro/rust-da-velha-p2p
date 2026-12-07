@@ -147,8 +147,8 @@ ferramentas/
 
 | Variável | Padrão | Descrição |
 |---|---|---|
-| `XO_ASSISTANT_URL` | `http://192.168.49.2:30080/api/assistant/next-move` | Endpoint da API (ou do load balancer, quando existir). |
-| `XO_ASSISTANT_METHOD` | `GET` | O controller atual usa `@GetMapping` com corpo. Troque para `POST` quando a API mudar. |
+| `XO_ASSISTANT_URL` | `http://192.168.49.2:30080/api/assistant/next-move` | Endpoint da API. |
+| `XO_ASSISTANT_METHOD` | `POST` | O controller atual usa `@PostMapping` com corpo. |
 | `XO_ASSISTANT_TIMEOUT` | `60` | Tempo máximo de espera em segundos (o modelo roda em CPU). |
 
 ### `main.rs`
@@ -163,7 +163,7 @@ ferramentas/
 
 ## Contrato da XO Assistant API
 
-**`GET /api/assistant/next-move`** (sim, GET com corpo; ver pendências)
+**`POST /api/assistant/next-move`**
 
 Requisição:
 ```json
@@ -311,9 +311,7 @@ cargo test
 
 O teste manual completo, com duas instâncias e a API simulada, foi feito em Linux: pareamento por mDNS, dica da IA, verificação, analisador e resumo funcionaram.
 
-## Estado atual e próximos passos
-
-### Já funciona
+### Funcionalidades
 
 - [x] Jogo P2P em rede local (mDNS + gossipsub)
 - [x] Escolha de modo (manual / auxílio da IA) antes de entrar na fila
@@ -323,45 +321,6 @@ O teste manual completo, com duas instâncias e a API simulada, foi feito em Lin
 - [x] Plano B com minimax quando a API falha; descarte de respostas atrasadas
 - [x] XO Assistant API e llamafile em containers no minikube
 
-### Pendências, por prioridade
-
-**1. Matchmaking (fila de verdade).** Hoje não existe fila: o cliente pareia com o primeiro peer que aparece no tópico único `jogo-da-velha`. Com 3 ou mais jogadores na mesma rede, as partidas se misturam, e mDNS bloqueado impede o pareamento. Opções:
-   - *Serviço de matchmaking no cluster* (recomendado): o cliente se registra com `PeerId` e multiaddrs; quando há dois na fila, o serviço devolve aos dois o endereço do adversário, quem é X e um tópico exclusivo `partida-<id>`. As jogadas continuam P2P.
-   - *Lobby P2P*: um tópico de lobby no gossipsub e pareamento determinístico entre quem está procurando. É mais simples, mas tem condições de corrida.
-
-   Nos dois casos, o `rede.rs` precisa trocar o `TOPICO` fixo por um tópico por partida.
-
-**2. Reconexão no `rede.rs`.** Depois de um `OutgoingConnectionError`, ninguém tenta de novo, e o mDNS só redescobre o peer muito depois. É preciso implementar uma nova tentativa com backoff e ignorar peers expirados.
-
-**3. Load balancer próprio (WebFlux).** Exigido pela atividade. Ele seria um gateway que distribui `/api/assistant/**` entre réplicas da XO API usando um algoritmo próprio (por exemplo, menos conexões ativas ou menor latência recente), com health check e remoção de réplicas com falha. Ele pode descobrir os pods por um Service *headless*. Quando existir, aponte a `XO_ASSISTANT_URL` para ele e aumente `replicas` nos YAMLs.
-
-**4. Ajustes na XO Assistant API (repositório do Erik).**
-   - Trocar `@GetMapping("/next-move")` por `@PostMapping` e, no cliente, usar `XO_ASSISTANT_METHOD=POST`.
-   - Configurar timeouts no Feign (o LLM em CPU pode levar dezenas de segundos) e devolver 503/504 com uma mensagem clara, em vez de erro genérico.
-   - Validar a jogada do LLM no servidor (casa ocupada ou fora do tabuleiro) e, se inválida, tentar de novo ou cair para o minimax.
-   - A variável `LLAMAFILE_BASE_URL` do `xoassistant.yaml` **não é lida** pelo Spring: a propriedade é `ai.llamafile.base-url`, cuja variável equivalente seria `AI_LLAMAFILE_BASEURL`. Hoje funciona só porque o valor do `application.yaml` é o mesmo.
-   - Novo endpoint `POST /api/assistant/summary`: recebe o histórico já classificado pelo minimax (lista de `Registro`) e pede ao LLM só a redação do resumo em linguagem natural. Assim o modelo não inventa fatos e a chamada acontece uma vez por partida.
-
-**5. Ajustes no llamafile-runtime (repositório do Erik).**
-   - README e slides falam em 0.8B, mas o Dockerfile usa o 4B. É preciso decidir e alinhar; `MODEL_NAME` também poderia virar `ARG`.
-   - `containerPort: 8080` no YAML, mas o servidor escuta na 8081.
-   - Adicionar `readinessProbe` (o servidor do llama.cpp, base do llamafile, tem `/health`; confirme na versão usada), `resources.requests/limits` e, para tolerância a falhas, `livenessProbe` e mais réplicas.
-   - Conferir se o modo de raciocínio do Qwen3.5 não consome os `max_tokens: 300` antes de o JSON sair.
-
-**6. Melhorias no cliente.**
-   - Chamar o `/summary` quando existir, mantendo o resumo local como plano B.
-   - Mostrar ao adversário que o outro jogador está usando IA (é uma questão de justiça entre os jogadores).
-   - Opcional: analisar também as jogadas do adversário durante a partida (hoje elas só aparecem no resumo, para não virar dica no modo manual).
-
-## Convenções para continuar o código
-
-- **Identificadores, mensagens e comentários em português**, como no restante do projeto.
-- **O minimax é a fonte da verdade.** O LLM nunca decide sozinho se uma jogada é boa; ele sugere e explica. Qualquer funcionalidade nova que dependa de "qualidade da jogada" deve usar `analise.rs`.
-- **Não bloquear a thread da interface.** Rede e HTTP rodam em runtimes tokio separados e falam com a interface por canais, chamando `ctx.request_repaint()` ao enviar algo.
-- **Toda alteração do tabuleiro passa por `App::aplicar_jogada`**, para manter histórico, análise e placar consistentes.
-- Respostas assíncronas devem carregar uma chave (como `chave_posicao`) para que respostas atrasadas sejam descartadas.
-- Antes de commitar: `cargo fmt`, `cargo clippy` e `cargo test`. Regras novas de análise devem vir com teste em `analise.rs`.
-- Mudanças no protocolo P2P (`Mensagem`) quebram a compatibilidade entre versões do cliente; os dois jogadores precisam rodar a mesma versão.
 
 ## Tecnologias
 
