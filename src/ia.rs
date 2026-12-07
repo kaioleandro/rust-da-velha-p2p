@@ -51,7 +51,7 @@ impl ServicoIa {
         let metodo = std::env::var("XO_ASSISTANT_METHOD")
             .ok()
             .and_then(|m| m.to_uppercase().parse().ok())
-            .unwrap_or(reqwest::Method::GET);
+            .unwrap_or(reqwest::Method::POST);
         let timeout = std::env::var("XO_ASSISTANT_TIMEOUT")
             .ok()
             .and_then(|s| s.parse().ok())
